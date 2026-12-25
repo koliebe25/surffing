@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>AI 용어 퀴즈 서핑</title>
+<meta name="claude:search" content="파도를 타며 AI 용어를 배우는 60초 브라우저 3D 서핑 퀴즈 게임. 위에 나온 뜻에 맞는 용어 카드를 잡고 바위를 피한다. 스크롤하면 바닷가 마을 거리를 걷는 소개 화면과, 용어 카드가 행성처럼 도는 도감이 있다. 노을빛 바다와 로봇 서퍼가 나오는 레인 러너 방식의 학습 게임.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#0a3a40;--sea:#0b7a80;--coral:#f2553d;--sand:#fff1d6;--foam:#fffdf7;
+  --title:"Bagel Fat One","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#ffc98f;color:var(--ink);font:17px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-x:clip}
+h1,h2,p{margin:0}
+h1,h2{font-family:var(--title);font-weight:400;line-height:1.1;text-wrap:balance}
+[hidden]{display:none!important}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+body[data-view=town] #stage{pointer-events:none}
+body:not([data-view=town]){overflow:hidden}
+button{font:inherit;font-weight:700;line-height:1.2;min-height:48px;padding:12px 22px;border:0;border-radius:14px;background:var(--foam);color:var(--ink);cursor:pointer;box-shadow:0 4px 0 #0a3a4040}
+button:hover{filter:brightness(1.05)}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #0a3a4040}
+button:focus-visible{outline:4px solid #0a3a40;outline-offset:3px}
+button.go{background:#c93a24;color:#fff;box-shadow:0 4px 0 #8a2413}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+
+/* 1. 소개 화면: 스크롤하면 거리를 걸어갑니다 */
+#town{position:relative}
+#town section{height:100vh;height:100svh;padding:24px max(16px,5vw);display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+#town section:first-child{height:100vh;height:100svh;justify-content:space-between;text-align:center}
+#town section:last-child{height:100vh;height:100svh}
+#town h1{font-size:clamp(42px,8vw,84px);color:var(--foam);-webkit-text-stroke:10px var(--ink);paint-order:stroke fill;margin-top:2vh}
+.talk{width:min(620px,100%);background:var(--foam);border:4px solid var(--ink);border-radius:20px;padding:26px 24px 20px;position:relative;margin-bottom:3vh;text-align:left}
+.talk b{position:absolute;top:-20px;left:18px;background:var(--ink);color:#fff;border-radius:10px;padding:4px 14px;font-size:16px}
+.talk p{font-size:19px}
+.talk .row{margin-top:16px}
+
+/* 2. 게임 화면 */
+#hud{position:fixed;inset:0;pointer-events:none;padding:12px max(12px,3vw);display:flex;flex-direction:column;align-items:center;gap:10px}
+#hud .top{width:100%;max-width:1100px;display:flex;align-items:center;gap:12px;justify-content:space-between}
+#hud .num{font:400 30px/1 var(--title);color:var(--foam);-webkit-text-stroke:6px var(--ink);paint-order:stroke fill;white-space:nowrap}
+#hud button{pointer-events:auto;padding:8px 14px;min-height:44px;font-size:15px}
+#hud .row{flex-wrap:nowrap;gap:8px}
+#bar{width:min(680px,100%);height:10px;border-radius:9px;background:#0a3a4066;overflow:hidden}
+#bar i{display:block;height:100%;width:100%;background:var(--foam);transform-origin:left}
+#ask{width:min(680px,100%);background:var(--foam);border:4px solid var(--ink);border-radius:18px;padding:10px 18px 12px;text-align:center}
+#ask small{display:block;font-size:14px;font-weight:600;color:var(--sea)}
+#ask strong{display:block;font-size:clamp(19px,3vw,26px);line-height:1.35;min-height:1.35em}
+#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+#picks span{background:#bfe6e0;border-radius:10px;padding:5px 4px;font-weight:700;font-size:clamp(15px,2.4vw,20px)}
+#toast{font:400 clamp(24px,5vw,40px)/1.2 var(--title);color:#fff;-webkit-text-stroke:8px var(--ink);paint-order:stroke fill;text-align:center;opacity:0;transition:opacity .15s}
+#toast.on{opacity:1}
+#toast.bad{-webkit-text-stroke-color:#a32a17}
+
+/* 3. 결과와 잠깐 멈춤 */
+.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;background:#0a3a4080}
+.sheet>div{width:min(560px,100%);background:var(--foam);border:4px solid var(--ink);border-radius:24px;padding:26px 24px}
+.sheet h2{font-size:32px}
+#score{font:400 clamp(64px,16vw,96px)/1 var(--title);color:#c93a24;margin:8px 0}
+#review{margin:16px 0 20px;padding:0;list-style:none;max-height:32vh;overflow:auto}
+#review li{padding:9px 0;border-top:2px solid #0a3a4022}
+#review b{display:block}
+
+/* 4. 궤도형 용어 도감 */
+#orbit{position:fixed;inset:0;pointer-events:none;color:#fff;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:18px max(16px,4vw)}
+#orbit header{text-align:center}
+#orbit h2{font-size:clamp(32px,5vw,48px)}
+#orbit button{pointer-events:auto}
+#info{pointer-events:auto;width:min(620px,100%);background:var(--foam);color:var(--ink);border-radius:20px;padding:18px 20px}
+#info h3{margin:0 0 4px;font:400 28px/1.2 var(--title);color:#c93a24}
+#info p{min-height:3.1em}
+#info .row{margin-top:12px;gap:8px}
+#info button{background:#d5eeea;padding:10px 16px;font-size:16px}
+#info button.go{background:#c93a24}
+@media(max-height:480px){#ask{padding:4px 14px 8px}#ask small{display:none}#hud{gap:5px;padding-top:6px}#hud .top{margin-bottom:-40px;justify-content:flex-start}#hud .row{margin-left:auto}#bar{width:46%}#ask{width:min(520px,60%)}#picks{margin-top:4px}#toast{font-size:22px}#town h1{font-size:34px;margin:0}.talk{padding:20px 18px 12px}.talk .row{margin-top:8px}#info{padding:10px 16px}#info p{min-height:0}#info h3,#orbit h2{font-size:22px}#orbit{padding-block:8px}.sheet>div{padding:14px 20px}#score{font-size:44px;margin:0}#review{margin:8px 0 10px}}
+@media(max-width:600px){#hud .num{font-size:24px}#hud button{padding:8px 10px}.talk p{font-size:17px}#info button{flex:1 1 40%}}
+</style>
+</head>
+<body data-view="town">
+<canvas id="stage" aria-label="3D 게임 화면"></canvas>
+
+<main id="town">
+  <section>
+    <h1>AI 용어 퀴즈 서핑</h1>
+    <div class="talk"><b>서핑 로봇 파도</b>
+      <p>어서 와! 아래로 스크롤하면 나랑 바다까지 걸어갈 수 있어. 급하면 바로 파도를 타러 가자.</p>
+      <div class="row"><button class="go" data-act="play">바로 서핑하기</button><button data-act="orbit">용어 도감 보기</button></div>
+    </div>
+  </section>
+  <section><div class="talk"><b>프롬프트 상점 주인</b><p>바다에 나가면 위쪽에 <strong>뜻</strong>이 하나 나와요. 다가오는 카드 세 장 중에서 그 뜻에 맞는 <strong>AI 용어</strong>를 잡으세요.</p></div></section>
+  <section><div class="talk"><b>토큰 환전소 직원</b><p>맞히면 100점이에요. 연속으로 맞히면 20점씩 보너스가 더 붙어요.</p></div></section>
+  <section><div class="talk"><b>데이터 도서관 사서</b><p>바위에 부딪히면 50점을 잃어요. 키보드는 <strong>← →</strong>, 휴대폰은 가고 싶은 쪽을 <strong>톡</strong> 누르면 돼요.</p></div></section>
+  <section><div class="talk"><b>서핑 로봇 파도</b><p>바다에 도착했어! 시간은 60초야. 준비됐지?</p>
+    <div class="row"><button class="go" data-act="play">서핑 시작</button><button data-act="orbit">용어 도감 보기</button></div></div></section>
+</main>
+
+<div id="hud" hidden>
+  <div class="top"><span class="num" id="pts">0점</span><span class="num" id="time">60초</span>
+    <span class="row"><button id="mute" aria-pressed="false">소리 끄기</button><button data-act="pause">멈춤</button></span></div>
+  <div id="bar"><i></i></div>
+  <div id="ask"><small>이 뜻에 맞는 용어를 잡으세요</small><strong id="mean"></strong><div id="picks"></div></div>
+  <div id="toast" role="status"></div>
+</div>
+
+<div class="sheet" id="paused" hidden><div><h2>잠깐 멈췄어요</h2><p style="margin:8px 0 20px">준비되면 이어서 타요.</p>
+  <div class="row"><button class="go" data-act="resume">계속하기</button><button data-act="town">처음으로</button></div></div></div>
+
+<div class="sheet" id="result" hidden><div><h2 id="cheer"></h2><div id="score"></div><p id="sum"></p>
+  <ul id="review" tabindex="0" aria-label="다시 볼 용어"></ul>
+  <div class="row"><button class="go" data-act="play">다시 하기</button><button data-act="orbit">용어 도감 보기</button><button data-act="town">처음으로</button></div></div></div>
+
+<div id="orbit" hidden>
+  <header><h2>AI 용어 도감</h2><p id="got"></p></header>
+  <div id="info"><h3 id="iname"></h3><p id="imean"></p>
+    <div class="row"><button data-act="prev">이전 용어</button><button data-act="next">다음 용어</button><button class="go" data-act="play">서핑하기</button><button data-act="town">처음으로</button></div></div>
+</div>
+
+<script>
+/* ============================================================
+   여기만 바꾸면 나만의 퀴즈가 됩니다!
+   [용어, 뜻, 묶음]  같은 묶음의 용어는 헷갈리지 않게 보기로 함께 나오지 않아요.
+   용어는 네 개 이상, 묶음은 세 종류 이상 필요해요.
+   ============================================================ */
+const TERMS = [
+  ['프롬프트',     'AI에게 건네는 부탁이나 지시문', '대화'],
+  ['토큰',         'AI가 글을 잘게 나눠 읽는 조각', '대화'],
+  ['컨텍스트 창',  'AI가 한 번에 살펴볼 수 있는 글의 양', '대화'],
+  ['할루시네이션', 'AI가 틀린 내용을 사실처럼 지어내는 것', '주의'],
+  ['딥페이크',     'AI로 진짜처럼 합성한 가짜 얼굴이나 목소리', '주의'],
+  ['데이터 편향',  '한쪽으로 치우친 자료 때문에 답도 치우치는 문제', '주의'],
+  ['생성형 AI',    '글, 그림, 음악을 새로 만들어 내는 AI', '종류'],
+  ['LLM',          '아주 많은 글을 배운 거대 언어 모델', '종류'],
+  ['챗봇',         '사람과 대화하듯 답하는 프로그램', '종류'],
+  ['에이전트',     '목표를 받아 여러 단계를 스스로 해내는 AI', '종류'],
+  ['멀티모달',     '글, 그림, 소리를 함께 다루는 능력', '종류'],
+  ['머신러닝',     '데이터에서 규칙을 스스로 찾아 배우는 기술', '학습'],
+  ['딥러닝',       '인공신경망을 여러 층 쌓아 배우는 방법', '학습'],
+  ['학습 데이터',  'AI가 공부할 때 쓰는 자료', '학습'],
+  ['파라미터',     '학습하면서 조절되는 AI 속 숫자들', '학습'],
+  ['파인튜닝',     '이미 배운 AI를 특정한 일에 맞게 더 가르치기', '활용'],
+  ['RAG',          '관련 자료를 먼저 찾아보고 답하게 하는 방법', '활용'],
+  ['바이브 코딩',  '말로 설명해서 AI와 함께 프로그램 만들기', '활용'],
+];
+const RULES = {
+  시간: 60,        // 한 판의 길이(초)
+  정답: 100,       // 맞혔을 때 점수
+  보너스: 20,      // 연속 정답마다 더해지는 점수
+  바위: 50,        // 바위에 부딪혔을 때 잃는 점수
+  문제간격: 6,     // 몇 초마다 새 문제가 나오는지
+  속도: 17,        // 파도 속도. 크면 어려워져요
+};
+</script>
+<script src="three.min.js"></script>
+<script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"><\/script>')</script>
+<script src="game.js"></script>
+</body>
+</html>
