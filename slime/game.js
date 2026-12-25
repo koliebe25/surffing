@@ -30,6 +30,17 @@ const BLOCKS = [
   [8.1, 4.4, -29.7, 3.4, 0.8, 2.6, 'bridge'],
 ];
 const GOAL = { x: 1, y: 4.2, z: -30 };
+// 반응 실험실: 꽃길에서 멀리 떨어진 빈 방. 나뭇잎, 풍경, 나방을 따로 시험한다.
+const LAB = { x: -90, z: 0 };
+BLOCKS.push(
+  [LAB.x, 0, LAB.z, 28, 1.5, 13],
+  [LAB.x - 11.5, 0.9, LAB.z + 2, 2.4, 0.9, 2.4],
+  [LAB.x - 11.5, 1.8, LAB.z - 0.6, 2.4, 1.8, 2.4],
+  [LAB.x - 11.5, 2.6, LAB.z - 3.2, 2.4, 2.6, 2.4],
+  [LAB.x - 1.9, 3.3, LAB.z - 3, 0.25, 3.3, 0.25, 'wood'],
+  [LAB.x + 1.9, 3.3, LAB.z - 3, 0.25, 3.3, 0.25, 'wood'],
+  [LAB.x, 3.5, LAB.z - 3, 4.4, 0.22, 0.32, 'wood'],
+);
 // 이슬: x, 바닥 높이, z
 const DEWS = [
   [3, 0, 0], [-3.4, 1, -2.6], [0, 0.3, -8], [1.5, 1, -12.6], [6.4, 1.7, -14.2],
@@ -46,14 +57,15 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
 let pixelRatio = Math.min(devicePixelRatio || 1, 1.75);
 const scene = new T.Scene();
+const dusk = { value: 0 };              // 0 낮, 1 밤
 scene.fog = new T.Fog('#ffc9a6', 28, 75);
 const camera = new T.PerspectiveCamera(52, 1, 0.1, 200);
 
 // 하늘은 큰 공 안쪽에 위아래로 색을 칠한 것. 젤리에 비치는 빛도 여기서 얻는다.
 const sky = new T.Mesh(new T.SphereGeometry(120, 24, 16), new T.ShaderMaterial({
-  side: T.BackSide, depthWrite: false, fog: false,
+  side: T.BackSide, depthWrite: false, fog: false, uniforms: { night: dusk },
   vertexShader: 'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: 'varying float h;void main(){vec3 a=vec3(1.,.58,.38),b=vec3(.36,.62,.72);gl_FragColor=vec4(mix(a,b,smoothstep(-.05,.65,h)),1.);\n#include <encodings_fragment>\n}',
+  fragmentShader: 'varying float h;uniform float night;void main(){vec3 a=mix(vec3(1.,.58,.38),vec3(.10,.09,.24),night),b=mix(vec3(.36,.62,.72),vec3(.015,.03,.10),night);gl_FragColor=vec4(mix(a,b,smoothstep(-.05,.65,h)),1.);\n#include <encodings_fragment>\n}',
 }));
 scene.add(sky);
 {
@@ -65,13 +77,14 @@ scene.add(sky);
   room.add(lamp);
   scene.environment = new T.PMREMGenerator(renderer).fromScene(room, 0.02, 0.1, 300).texture;
 }
-scene.add(new T.HemisphereLight('#fff2e2', '#a86f7c', 0.32));
+const hemi = new T.HemisphereLight('#fff2e2', '#a86f7c', 0.32);
+scene.add(hemi);
 const sun = new T.DirectionalLight('#fff0d8', 0.72);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60 });
 sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.03;
+sun.shadow.normalBias = 0.06;
 scene.add(sun, sun.target);
 
 /* ===== 3. 회색 발판과 꽃 ===== */
@@ -89,7 +102,7 @@ function gridTexture() {
   return t;
 }
 const blockMat = new T.MeshStandardMaterial({ map: gridTexture(), roughness: 0.9, envMapIntensity: 0.35 });
-const COLORS = { scale: '#ffd166', bridge: '#7fd6c4' };
+const COLORS = { scale: '#ffd166', bridge: '#7fd6c4', wood: '#a8653f' };
 const boxes = BLOCKS.map(([x, y, z, w, h, d, kind]) => {
   const geo = new T.BoxGeometry(w, h, d), uv = geo.attributes.uv, n = geo.attributes.normal;
   for (let i = 0; i < uv.count; i++) {      // 1칸 = 1m
@@ -106,22 +119,28 @@ const boxes = BLOCKS.map(([x, y, z, w, h, d, kind]) => {
 const scale = boxes.find(b => b.kind === 'scale'), bridge = boxes.find(b => b.kind === 'bridge');
 function setTop(b, y) { b.y1 = y; b.y0 = y - b.h; b.mesh.position.y = y - b.h / 2; }
 
-// 저울 위에 떠 있는 글자판
-const sign = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(document.createElement('canvas')), depthWrite: false }));
-sign.material.map.image.width = 512; sign.material.map.image.height = 160;
-sign.material.map.encoding = T.sRGBEncoding;
-sign.scale.set(3.2, 1, 1); scene.add(sign);
-let signText = '';
-function writeSign(text) {
-  if (text === signText) return;
-  signText = text;
-  const g = sign.material.map.image.getContext('2d');
-  g.clearRect(0, 0, 512, 160);
-  g.fillStyle = '#fffaf2'; g.beginPath(); g.roundRect ? g.roundRect(4, 4, 504, 152, 40) : g.rect(4, 4, 504, 152); g.fill();
-  g.fillStyle = '#123c3a'; g.font = '800 66px Paperlogy, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 256, 84, 470);
-  sign.material.map.needsUpdate = true;
+// 공중에 떠 있는 글자판. write로 글을 바꾼다.
+function makeSign(width) {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = 640; c.height = 140;
+  const map = new T.CanvasTexture(c);
+  map.encoding = T.sRGBEncoding;
+  const sprite = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false, fog: false }));
+  sprite.scale.set(width, width * 140 / 640, 1);
+  scene.add(sprite);
+  let shownText = '';
+  return { sprite, write(text) {
+    if (text === shownText) return;
+    shownText = text;
+    g.clearRect(0, 0, 640, 140);
+    g.font = '800 54px Paperlogy, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const w = Math.min(632, g.measureText(text).width + 64), x = 320 - w / 2;
+    g.fillStyle = '#fffaf2'; g.beginPath(); g.roundRect ? g.roundRect(x, 6, w, 128, 38) : g.rect(x, 6, w, 128); g.fill();
+    g.fillStyle = '#123c3a'; g.fillText(text, 320, 74, 590);
+    map.needsUpdate = true;
+  } };
 }
+const sign = makeSign(3.9);
 
 const dewMat = new T.MeshPhysicalMaterial({ color: '#0f6be8', roughness: 0.12, clearcoat: 0.6, transparent: true, opacity: 0.92, envMapIntensity: 0.3 });
 const dewGeo = new T.SphereGeometry(0.2, 20, 16);
@@ -158,7 +177,7 @@ const flower = new T.Group();
 const slime = new T.Group();           // 이 묶음의 행렬 하나로 눌림과 기울임을 표현한다
 slime.matrixAutoUpdate = false;
 scene.add(slime);
-const jellyTime = { value: 0 }, ripple = { value: 0 };
+const jellyTime = { value: 0 }, ripple = { value: 0 }, glow = { value: 0 };
 {
   const profile = [];                  // 물방울 떡 모양의 옆선을 한 바퀴 돌려 만든다
   for (let i = 0; i <= 32; i++) {
@@ -170,12 +189,12 @@ const jellyTime = { value: 0 }, ripple = { value: 0 };
     transparent: true, opacity: 0.84, envMapIntensity: 0.6,
   });
   skin.onBeforeCompile = s => {
-    s.uniforms.uTime = jellyTime; s.uniforms.uRipple = ripple;
+    s.uniforms.uTime = jellyTime; s.uniforms.uRipple = ripple; s.uniforms.uGlow = glow;
     s.vertexShader = 'uniform float uTime,uRipple;\n' + s.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\ntransformed += normal * uRipple * (sin(position.y*9. - uTime*16.) + sin(position.x*7. + uTime*13.)) * .5;');
     // 가장자리를 밝게 해서 빛이 젤리를 통과하는 느낌을 낸다
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\nfloat rim = pow(clamp(1. - abs(dot(normalize(vViewPosition), normal)), 0., 1.), 2.2);\ntotalEmissiveRadiance += vec3(.32,.95,.7) * rim * .4 + vec3(.0,.08,.06);');
+    s.fragmentShader = 'uniform float uGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\nfloat rim = pow(clamp(1. - abs(dot(normalize(vViewPosition), normal)), 0., 1.), 2.2);\ntotalEmissiveRadiance += vec3(.32,.95,.7) * rim * .4 * (1. + uGlow) + vec3(.0,.08,.06) + vec3(.25,.75,.45) * uGlow;');
   };
   const body = new T.Mesh(new T.LatheGeometry(profile, 48), skin);
   body.castShadow = true; body.renderOrder = 2;
@@ -202,6 +221,8 @@ const eyes = [], face = [];
   mouth.position.set(0, 0.43, 0.64); mouth.rotation.z = Math.PI; mouth.renderOrder = 3; slime.add(mouth);
   face.push(...eyes, mouth);
 }
+const lamp = new T.PointLight('#9dffd2', 0, 11, 1.6);
+scene.add(lamp);
 // 발밑 그림자: 어디에 내려앉을지 알려 준다
 const spot = new T.Mesh(new T.CircleGeometry(0.55, 32), new T.MeshBasicMaterial({ color: '#4b2f3a', transparent: true, opacity: 0.35, depthWrite: false }));
 spot.rotation.x = -Math.PI / 2; scene.add(spot);
@@ -227,7 +248,7 @@ function splash(n, power) {
 const START = new T.Vector3(0, START_RADIUS, 2.5);
 const pos = START.clone(), vel = new T.Vector3(), prevPos = pos.clone(), safe = new T.Vector3(0, 0, 2.5);
 let grounded = false, coyote = 0, wantJump = 0, facing = 0.35, falls = 0, time = 0, playing = false, finished = false;
-let mass = WEIGHT.start, radius = START_RADIUS, standing = null, opened = false, shake = 0;
+let mass = WEIGHT.start, radius = START_RADIUS, standing = null, opened = false, shake = 0, inLab = false;
 const touch = matchMedia('(pointer: coarse)').matches, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const input = { x: 0, y: 0, jump: false };   // x 오른쪽, y 앞쪽 (-1 ~ 1)
 let camYaw = 0, camPitch = 0.36, camDist = 7, lift = 0;
@@ -281,8 +302,10 @@ function step(dt) {
   const len = Math.hypot(ix, iy);
   if (len > 1) { ix /= len; iy /= len; }
   const tx = (ix * cos - iy * sin) * SPEED * (1 - 0.15 * h), tz = (-ix * sin - iy * cos) * SPEED * (1 - 0.15 * h);
+  let slideX = 0, slideZ = 0;                      // 많이 휜 잎에서는 미끄러진다
+  for (const l of leaves) if (l.on && l.slope < -0.4) { slideX = -l.slope * 4 * l.dx; slideZ = -l.slope * 4 * l.dz; }
   const grip = 1 - Math.exp(-(grounded ? 12 : 5) * (1 - 0.45 * h) * dt);
-  const ax = (tx - vel.x) * grip, az = (tz - vel.z) * grip;
+  const ax = (tx + slideX - vel.x) * grip, az = (tz + slideZ - vel.z) * grip;
   vel.x += ax; vel.z += az;
   if (len > 0.1) {
     let d = Math.atan2(tx, tz) - facing;
@@ -301,6 +324,12 @@ function step(dt) {
   pos.addScaledVector(vel, dt);
 
   const wasGrounded = grounded, hit = collide();
+  for (const l of leaves) {
+    const landing = l.touch(prevPos.y);
+    if (landing >= 0) { hit.touching = true; hit.landing = Math.max(hit.landing, landing); }
+    l.step(dt);
+  }
+  for (const c of chimes) stepChime(c, dt);
   grounded = hit.touching && vel.y < 1;
   if (grounded && !wasGrounded && hit.landing > 2) {
     squash.v -= hit.landing * (0.95 + 0.15 * h);                 // 세게 떨어질수록 더 납작해진다
@@ -328,7 +357,199 @@ function step(dt) {
   if (playing && !finished && Math.hypot(pos.x - GOAL.x, pos.z - GOAL.z) < 1.3 && pos.y > GOAL.y) finish();
 }
 
-/* ===== 6. 카메라 ===== */
+/* ===== 6. 반응 세 가지: 나뭇잎, 풍경, 나방 ===== */
+// --- 나뭇잎: 다이빙대처럼, 무거울수록 그리고 끝에 설수록 더 휜다 ---
+const LEAF = { perGram: 0.005, max: 2.45, stiff: 42, damp: 3.4 };   // 100g이 끝에 서면 0.5m 내려간다
+function makeLeaf(x, y, z, angle, len, half) {
+  const NS = 26, NT = 8, geo = new T.PlaneGeometry(1, 1, NT, NS);
+  const mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ color: '#4fa64a', roughness: 0.5, side: T.DoubleSide, envMapIntensity: 0.4 }));
+  const rib = new T.Mesh(new T.PlaneGeometry(1, 1, 1, NS), new T.MeshStandardMaterial({ color: '#b9dc7c', roughness: 0.6, side: T.DoubleSide, envMapIntensity: 0.4 }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.frustumCulled = rib.frustumCulled = false;
+  scene.add(mesh, rib);
+  const dx = Math.cos(angle), dz = Math.sin(angle);
+  const leaf = {
+    bend: 0, v: 0, on: false, u: 0, slope: 0, dx, dz,
+    width: u => half * Math.pow(Math.sin(Math.PI * (0.1 + 0.87 * u)), 0.6),
+    height: u => y + 0.22 * Math.sin(Math.PI * u) - leaf.bend * u * u,
+    // 슬라임이 잎 위에 있으면 올려 두고, 내려앉은 세기를 돌려준다. 아래에서는 그냥 지나간다.
+    touch(oldY) {
+      const px = pos.x - x, pz = pos.z - z, along = px * dx + pz * dz, side = Math.abs(pz * dx - px * dz), u = along / len;
+      const was = leaf.on;
+      leaf.on = false;
+      if (u < 0 || u > 1 || side > leaf.width(u) + 0.1 || vel.y > 0.5) return -1;
+      const top = leaf.height(u), feet = pos.y - radius;
+      if (feet > top + (was ? 0.3 : 0.02) || oldY - radius < top - 0.3) return -1;
+      const hit = Math.max(0, -vel.y);
+      pos.y = top + radius; vel.y = 0;
+      leaf.on = true; leaf.u = u; leaf.slope = -2 * leaf.bend * u / len;
+      if (!was) leaf.v += hit * mass * 0.0035 * u;   // 뛰어내리면 한 번 더 출렁
+      return was ? 0 : hit;
+    },
+    step(dt) {
+      const goal = leaf.on ? Math.min(LEAF.max, mass * LEAF.perGram * leaf.u) : 0;
+      leaf.v += ((goal - leaf.bend) * LEAF.stiff - leaf.v * LEAF.damp * (leaf.on ? 2 : 1)) * dt;
+      leaf.bend = clamp(leaf.bend + leaf.v * dt, -0.7, LEAF.max + 0.05);
+    },
+    draw() {
+      for (const [m, across, lift, thin] of [[mesh, NT, 0, 1], [rib, 1, 0.015, 0.05]]) {
+        const p = m.geometry.attributes.position;
+        for (let i = 0, n = 0; i <= NS; i++) for (let j = 0; j <= across; j++, n++) {
+          const u = i / NS, t = (j / across * 2 - 1), w = leaf.width(u) * thin;
+          p.setXYZ(n, x + dx * u * len - dz * t * w, leaf.height(u) + lift + (thin === 1 ? 0.12 * t * t : 0), z + dz * u * len + dx * t * w);
+        }
+        p.needsUpdate = true;
+        m.geometry.computeVertexNormals();
+      }
+    },
+  };
+  return leaf;
+}
+const leaves = [makeLeaf(LAB.x - 10.4, 2.6, LAB.z - 3.2, 0, 5.6, 1.35)];
+
+// --- 풍경: 줄에 매달린 그네. 부딪힌 빠르기만큼 밀리고, 흔들림은 점점 줄어든다 ---
+const NOTES = [523, 587, 659, 784, 880];
+let rings = 0;
+function makeChime(x, top, z) {
+  const metal = new T.MeshStandardMaterial({ color: '#f0b545', roughness: 0.22, metalness: 0.55 });
+  const string = new T.MeshStandardMaterial({ color: '#5b3a2c' });
+  return NOTES.map((note, i) => {
+    const len = 2.95 - i * 0.12, g = new T.Group();
+    const tube = new T.Mesh(new T.CylinderGeometry(0.11, 0.11, len - 0.8, 16), metal);
+    tube.position.y = -0.8 - (len - 0.8) / 2; tube.castShadow = true;
+    const rope = new T.Mesh(new T.CylinderGeometry(0.015, 0.015, 0.8, 6), string);
+    rope.position.y = -0.4;
+    g.add(tube, rope); g.position.set(x + (i - 2) * 0.62, top, z); scene.add(g);
+    return { g, len, note, x: x + (i - 2) * 0.62, top, z, ox: 0, oz: 0, vx: 0, vz: 0, quiet: 0 };   // ox, oz: 끝이 밀려난 거리
+  });
+}
+const chimes = [makeChime(LAB.x, 3.28, LAB.z - 3)];
+function ring(tube, speed) {
+  if (tube.quiet > 0 || speed < 0.4) return;
+  tube.quiet = 0.18; rings++;
+  if (!audio || !soundOn) return;
+  const t = audio.currentTime, loud = clamp(speed / 7, 0.15, 1) * 0.12;
+  for (const [ratio, vol, len] of [[1, 1, 1.8], [2.76, 0.45, 0.9], [5.4, 0.2, 0.4]]) {
+    const o = audio.createOscillator(), a = audio.createGain();
+    o.frequency.value = tube.note * ratio;
+    a.gain.setValueAtTime(loud * vol, t);
+    a.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(a).connect(audio.destination); o.start(t); o.stop(t + len);
+  }
+}
+function stepChime(tubes, dt) {
+  for (const c of tubes) {
+    c.quiet -= dt;
+    c.vx += (-GRAVITY / c.len * c.ox - 0.7 * c.vx + Math.sin(time * 1.7 + c.x) * 0.15) * dt;
+    c.vz += (-GRAVITY / c.len * c.oz - 0.7 * c.vz) * dt;
+    const down = clamp((c.top - pos.y) / c.len, 0, 1);         // 슬라임 높이에서 관이 밀려난 비율
+    if (down > 0.27 && pos.y - radius < c.top && pos.y + radius > c.top - c.len) {
+      const dx = c.x + c.ox * down - pos.x, dz = c.z + c.oz * down - pos.z, d = Math.hypot(dx, dz), gap = radius + 0.11 - d;
+      if (gap > 0 && d > 0.001) {
+        const nx = dx / d, nz = dz / d, hit = (vel.x - c.vx * down) * nx + (vel.z - c.vz * down) * nz;
+        c.ox += nx * gap / down; c.oz += nz * gap / down;
+        if (hit > 0) { c.vx += nx * hit * 1.2 / down; c.vz += nz * hit * 1.2 / down; ring(c, hit); }
+      }
+    }
+    c.ox += c.vx * dt; c.oz += c.vz * dt;
+    const far = Math.hypot(c.ox, c.oz), max = c.len * 0.8;
+    if (far > max) { c.ox *= max / far; c.oz *= max / far; c.vx *= 0.5; c.vz *= 0.5; }
+  }
+  for (let i = 0; i < tubes.length - 1; i++) {                  // 옆 관끼리도 부딪혀 울린다
+    const a = tubes[i], b = tubes[i + 1];
+    if (Math.abs(a.oz - b.oz) > 0.22 || b.x + b.ox - a.x - a.ox > 0.23) continue;
+    const speed = a.vx - b.vx;
+    if (speed > 0) { [a.vx, b.vx] = [b.vx, a.vx]; ring(a, speed); ring(b, speed); }
+  }
+}
+const mDown = new T.Vector3(0, -1, 0), mTo = new T.Vector3();
+function drawChime(tubes) {
+  for (const c of tubes) {
+    mTo.set(c.ox, -Math.sqrt(Math.max(0.1, c.len * c.len - c.ox * c.ox - c.oz * c.oz)), c.oz).normalize();
+    c.g.quaternion.setFromUnitVectors(mDown, mTo);
+  }
+}
+
+// --- 나방: 평소에는 집 둘레를 떠돌다가, 빛이 켜지면 슬라임을 맴돈다 ---
+const MOTH = { see: 13, calm: 1.6, fast: 5.5 };
+let glowing = false;
+function makeMoths(x, y, z, count) {
+  const wing = new T.Shape();
+  wing.moveTo(0, 0.02); wing.quadraticCurveTo(0.12, 0.2, 0.3, 0.16); wing.quadraticCurveTo(0.3, 0, 0.17, -0.03); wing.quadraticCurveTo(0.17, -0.17, 0, -0.1);
+  const wingGeo = new T.ShapeGeometry(wing, 6).rotateX(-Math.PI / 2);
+  const bodyGeo = new T.SphereGeometry(0.05, 8, 8).scale(0.8, 0.8, 2.4);
+  const bodyMat = new T.MeshStandardMaterial({ color: '#6b4a3a' });
+  const mats = ['#fff0c4', '#ffd3b0', '#e8dcff'].map(c => new T.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, side: T.DoubleSide }));
+  return Array.from({ length: count }, (_, i) => {
+    const g = new T.Group(), l = new T.Mesh(wingGeo, mats[i % 3]), r = new T.Mesh(wingGeo, mats[i % 3]);
+    l.scale.x = -1;
+    g.add(new T.Mesh(bodyGeo, bodyMat), l, r); scene.add(g);
+    const a = i / count * Math.PI * 2;
+    g.position.set(x + Math.cos(a) * 3, y + Math.sin(i * 2.4), z + Math.sin(a) * 2.5);
+    return { g, l, r, i, home: new T.Vector3(x, y, z), v: new T.Vector3(), near: false };
+  });
+}
+const moths = makeMoths(LAB.x + 10, 2.1, LAB.z - 1, 14);
+const aim3 = new T.Vector3();
+function stepMoths(dt) {
+  for (const m of moths) {
+    const p = m.g.position, n = m.i, near = glowing && p.distanceTo(pos) < MOTH.see;
+    if (m.near && !near) m.v.add(aim3.copy(p).sub(pos).setLength(5));   // 빛이 꺼지면 화들짝 흩어진다
+    m.near = near;
+    const turn = n * 2.4 + clock * (near ? 1.8 + n % 4 * 0.35 : 0.35 + n % 3 * 0.1) * (n % 2 ? 1 : -1);
+    if (near) aim3.set(pos.x + Math.cos(turn) * (radius + 0.45 + n % 3 * 0.25), pos.y + 0.35 + Math.sin(turn * 1.7 + n) * 0.45, pos.z + Math.sin(turn) * (radius + 0.45 + n % 3 * 0.25));
+    else aim3.set(m.home.x + Math.cos(turn) * (1.5 + n % 5 * 0.5), m.home.y + Math.sin(turn * 2.3 + n) * 0.8, m.home.z + Math.sin(turn * 0.8) * (1.5 + n % 4 * 0.6));
+    aim3.y += Math.sin(clock * 9 + n * 5) * 0.18;                       // 팔랑거림
+    aim3.sub(p).multiplyScalar(near ? 5 : 2).clampLength(0, near ? MOTH.fast : MOTH.calm);
+    m.v.lerp(aim3, 1 - Math.exp(-(near ? 6 : 2.5) * dt));
+    p.addScaledVector(m.v, dt);
+    if (m.v.x * m.v.x + m.v.z * m.v.z > 0.01) m.g.rotation.y = Math.atan2(m.v.x, m.v.z);
+    const flap = Math.sin(clock * (near ? 34 : 20) + n) * 0.9;
+    m.l.rotation.z = -flap; m.r.rotation.z = flap;
+  }
+}
+function setGlow(on) {
+  glowing = on;
+  $('glow').setAttribute('aria-pressed', on);
+  boing(on ? 500 : 800, on ? 1000 : 400);
+}
+
+// 실험실 안내: 가장 가까운 장치에 대해 알려 준다
+function labText() {
+  const at = shown.x - LAB.x, l = leaves[0];
+  if (l.on) return `${mass}g: ${Math.max(0, l.bend).toFixed(1)}m 휘었어요`;
+  if (at < -4.5) return '계단을 올라 나뭇잎 끝에 서 보세요';
+  if (at < 4.5) return '풍경에 부딪혀 보세요';
+  return glowing ? '나방이 빛에 모여요' : touch ? '빛 버튼을 눌러 보세요' : 'E를 눌러 빛을 켜 보세요';
+}
+
+const duskColors = [new T.Color('#ffc9a6'), new T.Color('#1c1a3d')];
+let envMats = null;
+function drawReactions(dt) {
+  if (inLab) {
+    for (const l of leaves) l.draw();
+    chimes.forEach(drawChime);
+    stepMoths(dt);
+    const text = labText();
+    if ($('say').textContent !== text) $('say').textContent = text;
+  }
+  // 나방이 사는 오른쪽으로 가면 저녁이 된다
+  const night = inLab ? T.MathUtils.smoothstep(shown.x, LAB.x + 3, LAB.x + 8) : 0;
+  dusk.value += (night - dusk.value) * (1 - Math.exp(-3 * dt));
+  glow.value += ((glowing ? 1 : 0) - glow.value) * (1 - Math.exp(-10 * dt));
+  const d = dusk.value;
+  sun.intensity = 0.72 - 0.6 * d; hemi.intensity = 0.32 - 0.16 * d;
+  scene.fog.color.lerpColors(duskColors[0], duskColors[1], d);
+  lamp.position.set(shown.x, shown.y + 0.5, shown.z);
+  lamp.intensity = glow.value * (0.5 + 1.5 * d) * (1 + Math.sin(clock * 3) * 0.08);
+  if (!envMats) {
+    envMats = new Map();
+    scene.traverse(o => { if (o.material && o.material.isMeshStandardMaterial) envMats.set(o.material, o.material.envMapIntensity); });
+  }
+  for (const [m, base] of envMats) m.envMapIntensity = base * (1 - 0.8 * d);
+}
+
+/* ===== 7. 카메라 ===== */
 const eye = new T.Vector3(), look = new T.Vector3(), dir = new T.Vector3();
 // 슬라임에서 카메라로 선을 그어, 발판에 막히면 그 앞까지만 물러난다
 function clearDistance(from, d, max) {
@@ -364,7 +585,7 @@ function moveCamera(dt, p) {
   camera.position.y += Math.sin(clock * 55) * shake;
 }
 
-/* ===== 7. 그리기 ===== */
+/* ===== 8. 그리기 ===== */
 const mSlime = new T.Matrix4(), mTurn = new T.Matrix4(), shown = new T.Vector3();
 let clock = 0.5;
 function draw(dt, alpha) {
@@ -385,6 +606,7 @@ function draw(dt, alpha) {
 
   let floor = -99;
   for (const b of boxes) if (shown.x > b.x0 && shown.x < b.x1 && shown.z > b.z0 && shown.z < b.z1 && b.y1 <= shown.y && b.y1 > floor) floor = b.y1;
+  for (const l of leaves) if (l.on) floor = shown.y - radius + 0.03;
   spot.visible = floor > -99;
   spot.position.set(shown.x, floor + 0.015, shown.z);
   spot.scale.setScalar(clamp(1.1 - (shown.y - floor) * 0.12, 0.5, 1.1) * k);
@@ -399,8 +621,8 @@ function draw(dt, alpha) {
     d.m.scale.setScalar(1 - d.eaten * 0.9);
   });
   bridge.mesh.visible = opened;
-  sign.position.set(scale.x, scale.top + 3.1, scale.z);
-  writeSign(opened ? '다리가 열렸어요!' : standing === scale ? `${mass}g / ${WEIGHT.need}g` : `저울: ${WEIGHT.need}g 필요`);
+  sign.sprite.position.set(scale.x, scale.top + 3.1, scale.z);
+  sign.write(opened ? '다리가 열렸어요!' : standing === scale ? `${mass}g / ${WEIGHT.need}g` : `저울: ${WEIGHT.need}g 필요`);
 
   for (const d of drops) if (d.life > 0) {
     d.life -= dt; d.v.y -= 14 * dt; d.m.position.addScaledVector(d.v, dt);
@@ -408,6 +630,7 @@ function draw(dt, alpha) {
   }
   flower.rotation.z = Math.sin(clock * 1.3) * 0.04;
   flower.rotation.y = finished ? flower.rotation.y + dt * 2 : 0.35;
+  drawReactions(dt);
   moveCamera(dt, shown);
   sky.position.copy(camera.position);
   sun.target.position.copy(shown);
@@ -444,7 +667,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-/* ===== 8. 소리 ===== */
+/* ===== 9. 소리 ===== */
 let audio = null, soundOn = true;
 function boing(from, to) {
   if (!audio || !soundOn) return;
@@ -458,9 +681,9 @@ function boing(from, to) {
   o.start(t); o.stop(t + 0.21);
 }
 
-/* ===== 9. 조작 ===== */
+/* ===== 10. 조작 ===== */
 const keys = new Set();
-const KEYMAP = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', Space: 'j' };
+const KEYMAP = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', Space: 'j', KeyE: 'e' };
 function readKeys() {
   input.x = keys.has('r') - keys.has('l');
   input.y = keys.has('u') - keys.has('d');
@@ -470,6 +693,7 @@ addEventListener('keydown', e => {
   const k = KEYMAP[e.code];
   if (!k || !playing || finished || e.target.matches('input,button')) return;
   e.preventDefault();
+  if (k === 'e') { if (!e.repeat) setGlow(!glowing); return; }
   if (k === 'j' && !e.repeat) wantJump = 0.12;
   keys.add(k); readKeys();
 });
@@ -505,11 +729,14 @@ stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveSt
 for (const t of ['pointerup', 'pointercancel']) stick.addEventListener(t, () => { stickId = null; input.x = input.y = 0; knob.style.transform = ''; });
 $('jump').addEventListener('pointerdown', e => { e.preventDefault(); wantJump = 0.12; input.jump = true; });
 for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('jump').addEventListener(t, () => { input.jump = false; });
+$('glow').addEventListener('pointerdown', e => { e.preventDefault(); setGlow(!glowing); });
 addEventListener('contextmenu', e => e.preventDefault());
 
-/* ===== 10. 버튼과 젤리 조절 ===== */
+/* ===== 11. 버튼과 젤리 조절 ===== */
+const LAB_START = new T.Vector3(LAB.x - 4, START_RADIUS, LAB.z + 3.5);
 function restart() {
-  pos.copy(START); prevPos.copy(START); safe.set(START.x, 0, START.z); vel.set(0, 0, 0);
+  const at = inLab ? LAB_START : START;
+  pos.copy(at); prevPos.copy(at); safe.set(at.x, 0, at.z); glowing = false; $('glow').setAttribute('aria-pressed', false); vel.set(0, 0, 0);
   setMass(WEIGHT.start); radius = START_RADIUS; opened = false; shake = 0;
   for (const d of dews) d.eaten = 0;
   setTop(scale, scale.top); setTop(bridge, -40);
@@ -526,8 +753,14 @@ function finish() {
 $('startBtn').onclick = () => {
   try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { audio = null; }
   playing = true; $('start').hidden = true; resize();
-  $('hud').hidden = false; $('hint').hidden = touch; stick.hidden = $('jump').hidden = !touch;
+  $('hud').hidden = false; $('place').hidden = false; $('hint').hidden = touch; stick.hidden = $('jump').hidden = $('glow').hidden = !touch;
   canvas.focus();
+};
+$('place').onclick = () => {
+  inLab = !inLab;
+  $('say').hidden = !inLab;
+  $('place').textContent = inLab ? '꽃길로 가기' : '반응 실험실';
+  restart();
 };
 $('again').onclick = $('retry').onclick = restart;
 $('soundBtn').onclick = e => {
@@ -543,7 +776,7 @@ $('labBtn').onclick = e => {
 function showWeight() {
   $('grams').textContent = $('massOut').textContent = `${mass}g`;
   $('mass').value = mass;
-  $('eaten').textContent = `이슬 ${dews.filter(d => d.eaten).length} / ${dews.length}`;
+  $('eaten').textContent = inLab ? '반응 실험실' : `이슬 ${dews.filter(d => d.eaten).length} / ${dews.length}`;
 }
 $('mass').addEventListener('input', () => setMass(+$('mass').value));
 $('mass').addEventListener('pointerup', () => canvas.focus());
@@ -565,7 +798,7 @@ look.set(pos.x, pos.y + 0.7, pos.z);
 requestAnimationFrame(t => { last = t; frame(t); });
 
 // 자동 시험에서 쓰는 통로. 게임에는 영향을 주지 않는다.
-window.slimeGame = { pos, vel, input, squash, camera, boxes, dews, GOAL, setMass, advance, step,
-  jump() { wantJump = 0.12; }, get state() { return { grounded, falls, finished, time, camDist, camYaw, mass, radius, opened }; },
+window.slimeGame = { pos, vel, input, squash, camera, boxes, dews, GOAL, setMass, setGlow, LAB, advance, step,
+  jump() { wantJump = 0.12; }, get state() { return { grounded, falls, finished, time, camDist, camYaw, mass, radius, opened, glowing, rings, dusk: dusk.value, bend: leaves[0].bend, onLeaf: leaves[0].on, moths: moths.map(m => m.g.position.distanceTo(pos)) }; },
   set yaw(v) { camYaw = v; } };
 }

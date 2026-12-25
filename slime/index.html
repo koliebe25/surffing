@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>젤리 슬라임 점프</title>
-<meta name="claude:search" content="브라우저에서 바로 하는 3D 젤리 슬라임 플랫폼 게임. 방향키와 스페이스로 민트색 슬라임을 움직여 파란 이슬을 먹으면 커지고 무거워지며, 무게로 저울을 눌러 다리를 열고 꽃까지 간다. 단단함과 멈추는 힘을 바꿔 푸딩, 젤리, 고무공 느낌을 비교할 수 있다.">
+<meta name="claude:search" content="브라우저에서 바로 하는 3D 젤리 슬라임 플랫폼 게임. 방향키와 스페이스로 민트색 슬라임을 움직여 파란 이슬을 먹으면 커지고 무거워지며, 무게로 저울을 눌러 다리를 열고 꽃까지 간다. 반응 실험실에서는 나뭇잎이 휘고 풍경이 울리고 나방이 빛에 모인다. 단단함과 멈추는 힘을 바꿔 푸딩, 젤리, 고무공 느낌을 비교할 수 있다.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 @font-face{font-family:Paperlogy;font-weight:700;font-display:swap;src:url(fonts/Paperlogy-7Bold.woff2) format("woff2")}
@@ -19,6 +19,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-
 #bar{position:fixed;top:12px;right:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 #hud{position:fixed;top:12px;left:12px;padding:8px 16px;border-radius:14px;background:var(--paper);line-height:1.2}
 #hud b{display:block;font-weight:800;font-size:26px}
+#say{position:fixed;left:50%;top:76px;transform:translateX(-50%);margin:0;padding:8px 20px;border-radius:14px;background:var(--ink);color:#fff;font-size:20px;white-space:nowrap}
 #hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);margin:0;padding:6px 16px;border-radius:14px;background:var(--paper);white-space:nowrap}
 #lab{position:fixed;top:68px;right:12px;width:min(300px,calc(100vw - 24px));padding:16px;border-radius:18px;background:var(--paper)}
 #lab h2{margin:0 0 8px;font-size:19px;font-weight:800}
@@ -33,17 +34,20 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-
 .go{background:var(--ink);color:#fff;font-size:20px;padding:12px 32px}
 #done{position:fixed;left:6vw;bottom:14%;z-index:2;width:min(360px,calc(100vw - 32px));text-align:center;padding:24px;border-radius:24px;background:var(--paper)}
 #done h2{font-size:34px}#done p{margin:10px 0 16px}
-#stick,#jump{position:fixed;bottom:28px;border-radius:50%;background:#fffaf299;touch-action:none}
+#stick,#jump,#glow{position:fixed;bottom:28px;border-radius:50%;background:#fffaf299;touch-action:none}
 #stick{left:24px;width:124px;height:124px}
 #stick i{position:absolute;left:36px;top:36px;width:52px;height:52px;border-radius:50%;background:var(--ink)}
 #jump{right:24px;width:96px;height:96px;font-size:20px;background:var(--ink);color:#fff}
-@media(max-width:700px){#hud{top:68px}.lab-open #hud{display:none}#start p{max-width:20em}#done{left:16px;bottom:24px}}
+@media(max-width:700px){#hud{top:68px}.lab-open #hud,.lab-open #say{display:none}#say{top:136px;font-size:17px}#start p{max-width:20em}#done{left:16px;bottom:24px}}
 @media(max-height:480px){#lab{top:60px;max-height:calc(100vh - 68px);overflow:auto}}
+#glow{right:36px;bottom:136px;width:72px;height:72px;background:var(--paper)}#glow[aria-pressed=true]{background:#ffd166}
+@media(max-width:700px){#bar{gap:6px}#bar button{font-size:14px;padding:8px 9px}}
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="3D 슬라임 게임 화면"></canvas>
 <div id="bar">
+  <button id="place" hidden>반응 실험실</button>
   <button id="labBtn" aria-expanded="false" aria-controls="lab">젤리 조절</button>
   <button id="soundBtn" aria-pressed="true">소리 켜짐</button>
   <button id="again">처음부터</button>
@@ -59,9 +63,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-
   <label for="power">점프 힘 <output id="powerOut"></output><input id="power" type="range" min="8" max="13" step="0.5"></label>
 </section>
 <div id="hud" hidden><b id="grams"></b><span id="eaten"></span></div>
-<p id="hint" hidden>방향키로 이동, 스페이스로 점프, 마우스로 끌어 둘러보기</p>
+<p id="say" role="status" hidden></p>
+<p id="hint" hidden>방향키로 이동, 스페이스로 점프, E로 빛 켜기, 마우스로 둘러보기</p>
 <div id="stick" hidden><i></i></div>
 <button id="jump" hidden>점프</button>
+<button id="glow" hidden aria-pressed="false">빛</button>
 <section id="done" hidden>
   <h2>꽃에 도착!</h2><p id="result"></p>
   <button class="go" id="retry">다시 하기</button>
