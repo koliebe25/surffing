@@ -268,27 +268,29 @@ const rockGeo = new THREE.IcosahedronGeometry(1.25, 1);
 const ringTex = picture(256, 256, (g, w) => { g.strokeStyle = '#fff'; g.lineWidth = 22; g.setLineDash([60, 14, 90, 20]); g.beginPath(); g.arc(128, 128, 104, 0, 7); g.stroke(); g.lineWidth = 9; g.globalAlpha = .7; g.beginPath(); g.arc(128, 128, 84, 0, 7); g.stroke(); });
 
 let play = null, x = 0, vx = 0, run = 0;            // play: 지금 하고 있는 판의 정보
-let saved = { got: [], best: 0 };
-try { const s = JSON.parse(localStorage.getItem('ai-surf')); if (s && Array.isArray(s.got)) saved = { got: s.got, best: +s.best || 0 }; } catch (e) {}
+let saved = { got: [], best: 0, easy: 0 };           // best: 중등 최고 점수, easy: 초등 최고 점수
+try { const s = JSON.parse(localStorage.getItem('ai-surf')); if (s && Array.isArray(s.got)) saved = { got: s.got, best: +s.best || 0, easy: +s.easy || 0 }; } catch (e) {}
 const save = () => { try { localStorage.setItem('ai-surf', JSON.stringify(saved)); } catch (e) {} };
 
+let course = '중등';                                  // 지금 고른 코스
+const mean = i => TERMS[i][course === '초등' ? 2 : 3], inCourse = () => TERMS.map((_, i) => i).filter(i => mean(i));
 function startGame() {
   if (play) play.things.forEach(o => sea.remove(o));
-  play = { on: true, time: 0, score: 0, right: 0, combo: 0, asked: 0, lane: 1, answer: -1, missed: [], things: [], deck: shuffle(TERMS.map((_, i) => i)), nextAsk: 0, rocks: [], shake: 0 };
+  play = { on: true, rule: COURSES[course],  time: 0, score: 0, right: 0, combo: 0, asked: 0, lane: 1, answer: -1, missed: [], things: [], deck: shuffle(inCourse()), nextAsk: 0, rocks: [], shake: 0 };
   x = vx = 0; trail.forEach((p, i) => { p.x = 0; p.z = i * .5; });
   $('mean').textContent = ''; $('picks').replaceChildren();
   toastOff(); showScore(); go('sea'); hum(true);
 }
-const reach = () => 5.1 * RULES.속도;                // 카드가 5.1초 뒤에 도착하는 거리
+const reach = () => play.rule.도착 * play.rule.속도;  // 카드가 정한 시간 뒤에 도착하는 거리
 function ask() {
-  if (!play.deck.length) play.deck = shuffle(TERMS.map((_, i) => i).filter(i => i !== play.answer));
-  const a = play.answer = play.deck.pop(), used = new Set([TERMS[a][2]]), pick = [a];
-  for (const i of shuffle(TERMS.map((_, i) => i))) if (pick.length < 3 && !used.has(TERMS[i][2])) { used.add(TERMS[i][2]); pick.push(i); }
+  if (!play.deck.length) play.deck = shuffle(inCourse().filter(i => i !== play.answer));
+  const a = play.answer = play.deck.pop(), used = new Set([TERMS[a][1]]), pick = [a];
+  for (const i of shuffle(inCourse())) if (pick.length < 3 && !used.has(TERMS[i][1])) { used.add(TERMS[i][1]); pick.push(i); }
   shuffle(pick).forEach((term, lane) => { const c = newCard(term); c.kind = 'card'; put(c, lane, -reach()); });
   $('picks').replaceChildren(...play.things.filter(o => o.kind === 'card' && !o.done).map(o => { const e = document.createElement('span'); e.textContent = TERMS[o.term][0]; return e; }));
-  $('mean').textContent = TERMS[a][1]; play.asked++;
+  $('mean').textContent = mean(a); play.asked++;
   // 문제를 읽을 시간을 준 다음, 카드보다 먼저 바위가 와요
-  const n = play.asked < 2 ? 1 : Math.random() < .55 ? 2 : 1;
+  const n = Math.min(play.rule.바위수, play.asked > 1 && Math.random() < .55 ? 2 : 1);
   shuffle([0, 1, 2]).slice(0, n).forEach(lane => { const r = mesh(rockGeo, new THREE.MeshLambertMaterial({ color: '#6b4a44', flatShading: true })); r.kind = 'rock'; r.rotation.y = rand(0, 6);
     const f = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, depthWrite: false })); f.rotation.x = -Math.PI / 2; f.position.y = .4; r.ring = f; put(r, lane, -reach() * .56); });
 }
@@ -311,12 +313,12 @@ function hit(o) {
 }
 function endGame() {
   const p = play; p.on = false; p.things.forEach(o => sea.remove(o)); p.things = []; hum(false);
-  const best = p.score > saved.best; if (best) { saved.best = p.score; save(); }
+  const slot = course === '초등' ? 'easy' : 'best', best = p.score > saved[slot]; if (best) { saved[slot] = p.score; save(); }
   const rate = p.right / Math.max(1, p.asked);
   $('cheer').textContent = rate >= .9 ? '전설의 AI 서퍼!' : rate >= .6 ? '파도를 잘 타네요!' : '한 번 더 타 볼까요?';
   $('score').textContent = p.score + '점';
-  $('sum').textContent = `${p.asked}문제 중 ${p.right}개 정답. ` + (best && p.score ? '최고 기록이에요!' : `최고 기록은 ${saved.best}점이에요.`);
-  $('review').replaceChildren(...[...new Set(p.missed)].map(i => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = TERMS[i][0]; li.append(b, TERMS[i][1]); return li; }));
+  $('sum').textContent = `${course} 코스 ${p.asked}문제 중 ${p.right}개 정답. ` + (best && p.score ? '최고 기록이에요!' : `최고 기록은 ${saved[slot]}점이에요.`);
+  $('review').replaceChildren(...[...new Set(p.missed)].map(i => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = TERMS[i][0]; li.append(b, mean(i)); return li; }));
   $('review').hidden = !p.missed.length; $('result').hidden = false; $('hud').hidden = true;
   $('result').querySelector('button').focus({ preventScroll: true }); beep([523, 659, 784, 1047]);
 }
@@ -324,11 +326,11 @@ function steer(d) { if (play && play.on && !paused) setLane(play.lane + d); }
 function setLane(l) { l = clamp(l, 0, 2); if (l !== play.lane) { play.lane = l; beep([l * 60 + 300], 'sine', .04); } }
 
 function drawSea(t, dt) {
-  const p = play, move = RULES.속도 * dt; run += move;
+  const p = play, move = p.rule.속도 * dt; run += move;
   waterMat.uniforms.run.value = run % 4096; waterMat.uniforms.t.value = t % 1000;
   if (p.on) {
     p.time += dt;
-    if (p.time >= p.nextAsk && p.time + 5.2 <= RULES.시간) { p.nextAsk += RULES.문제간격; ask(); }
+    if (p.time >= p.nextAsk && p.time + p.rule.도착 + .1 <= RULES.시간) { p.nextAsk += p.rule.문제간격; ask(); }
     const left = Math.max(0, RULES.시간 - p.time); $('time').textContent = Math.ceil(left) + '초'; $('bar').firstElementChild.style.transform = `scaleX(${left / RULES.시간})`;
     for (const o of p.things) {
       o.position.z += move;
@@ -368,21 +370,23 @@ const RINGS = [5.2, 8, 10.8], TILT = [.1, -.12, .08];
 const hoops = RINGS.map((r, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, .035, 8, 128), new THREE.MeshBasicMaterial({ color: '#4fb3ae', depthWrite: false })); m.rotation.set(Math.PI / 2, TILT[i], 0); system.add(m); return m; });
 { const p = new Float32Array(900); for (let i = 0; i < 300; i++) { const v = new V3().randomDirection().multiplyScalar(rand(40, 90)); p.set([v.x, v.y, v.z], i * 3); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); space.add(new THREE.Points(g, new THREE.PointsMaterial({ map: dot, color: '#ffe9b8', size: .5, transparent: true }))); }
 let spin = 0, spinV = 0, pick = 0, orbitT = 0;
-function choose(i) {
-  pick = (i + TERMS.length) % TERMS.length; $('iname').textContent = TERMS[pick][0]; $('imean').textContent = TERMS[pick][1];
-}
+function choose(i) { pick = i; $('iname').textContent = TERMS[i][0]; $('imean').textContent = mean(i); }
+function turn(d) { const l = inCourse(); choose(l[(l.indexOf(pick) + d + l.length) % l.length]); }
 function openOrbit() {
-  saved.got = saved.got.filter(w => TERMS.some(t => t[0] === w));
-  $('got').textContent = saved.got.length ? `${TERMS.length}개 중 ${saved.got.length}개를 모았어요. 밝은 카드가 모은 카드예요.` : '카드를 누르면 뜻이 나와요. 서핑에서 맞힌 카드는 밝아져요.';
-  planets.forEach(c => { c.dim = saved.got.length > 0 && !saved.got.includes(TERMS[c.term][0]); }); choose(pick); go('orbit');
+  const list = inCourse(), n = list.filter(i => saved.got.includes(TERMS[i][0])).length;
+  $('got').textContent = n ? `${course} 용어 ${list.length}개 중 ${n}개를 모았어요. 밝은 카드가 모은 카드예요.` : `${course} 용어 ${list.length}개예요. 카드를 누르면 뜻이 나와요.`;
+  $('swap').textContent = course === '초등' ? '중등 용어 보기' : '초등 용어 보기';
+  planets.forEach(c => { c.visible = list.includes(c.term); c.dim = n > 0 && !saved.got.includes(TERMS[c.term][0]); });
+  if (!list.includes(pick)) pick = list[0]; choose(pick); go('orbit');
 }
 function drawOrbit(t, dt) {
   if (!calm) orbitT += dt; if (!drag) spinV *= Math.exp(-dt * 2.5); spin += spinV * dt;
   const tall = cam.aspect < 1, far = tall ? 15 : 21; hoops.forEach(m => m.scale.setScalar(tall ? .66 : 1));
-  planets.forEach((c, i) => {
-    const ring = i % 3, n = Math.ceil((TERMS.length - ring) / 3), a = (i / 3 | 0) / n * 6.283 + ring * .5 + orbitT * [.16, .11, .075][ring] + spin, r = RINGS[ring] * (tall ? .66 : 1);
+  const list = planets.filter(c => c.visible);
+  list.forEach((c, i) => {
+    const ring = i % 3, n = Math.ceil((list.length - ring) / 3), a = (i / 3 | 0) / n * 6.283 + ring * .5 + orbitT * [.16, .11, .075][ring] + spin, r = RINGS[ring] * (tall ? .66 : 1);
     c.position.set(Math.cos(a) * r, 0, Math.sin(a) * r).applyAxisAngle(new V3(0, 0, 1), TILT[ring]);
-    const on = i === pick; c.scale.setScalar(mix(c.scale.x, on ? 1.35 : .82, .15)); c.material.color.set(c.dim && !on ? '#5f8f8f' : '#ffffff'); c.quaternion.copy(cam.quaternion); c.renderOrder = c.position.z;
+    const on = c.term === pick; c.scale.setScalar(mix(c.scale.x, on ? 1.35 : .82, .15)); c.material.color.set(c.dim && !on ? '#5f8f8f' : '#ffffff'); c.quaternion.copy(cam.quaternion); c.renderOrder = c.position.z;
   });
   core.torso.position.y = .75 + Math.sin(t * 2) * .04; core.arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * (1 + Math.sin(t * 2) * .25); });
   cam.position.set(0, tall ? 17 : 10.5, far); cam.lookAt(0, tall ? -2.5 : -3.4, 0); gl.render(space, cam);
@@ -398,12 +402,12 @@ function go(v) {
   resize();
 }
 function pause(on) { if (view !== 'sea' || !play.on || paused === on) return; paused = on; $('paused').hidden = !on; hum(!on); if (on) $('paused').querySelector('button').focus(); else document.activeElement.blur(); }
-const acts = { play: startGame, orbit: openOrbit, town: () => go('town'), pause: () => pause(true), resume: () => pause(false), prev: () => choose(pick - 1), next: () => choose(pick + 1) };
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { wake(); acts[b.dataset.act](); if (b.dataset.act === 'play') b.blur(); } });
+const acts = { play: startGame, orbit: openOrbit, town: () => go('town'), pause: () => pause(true), resume: () => pause(false), prev: () => turn(-1), next: () => turn(1), swap: () => { course = course === '초등' ? '중등' : '초등'; openOrbit(); } };
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { wake(); if (b.dataset.course) course = b.dataset.course; acts[b.dataset.act](); if (b.dataset.act === 'play') b.blur(); } });
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key, l = k === 'ArrowLeft' || e.code === 'KeyA', r = k === 'ArrowRight' || e.code === 'KeyD';
   if (view === 'sea' && play.on) { if ((l || r) && !e.repeat) { steer(l ? -1 : 1); e.preventDefault(); } if (k === 'Escape' || e.code === 'KeyP') pause(!paused); }
-  else if (view === 'orbit' && (l || r)) choose(pick + (l ? -1 : 1));
+  else if (view === 'orbit' && (l || r)) turn(l ? -1 : 1);
 });
 let drag = null; const ray = new THREE.Raycaster();
 $('stage').addEventListener('pointerdown', e => {
@@ -415,7 +419,7 @@ $('stage').addEventListener('pointermove', e => { if (!drag) return; const d = e
 addEventListener('pointercancel', () => { drag = null; });
 addEventListener('pointerup', e => {
   if (!drag) return; const tap = drag.far < 8; drag = null; if (!tap) return; spinV = 0;
-  ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, cam); const h = ray.intersectObjects(planets)[0]; if (h) choose(h.object.term);
+  ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, cam); const h = ray.intersectObjects(planets.filter(c => c.visible))[0]; if (h) choose(h.object.term);
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
 
