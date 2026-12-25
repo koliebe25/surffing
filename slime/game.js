@@ -7,7 +7,9 @@ const PRESETS = {
   jelly: { stiff: 260, damp: 9, power: 9.5 },
   ball: { stiff: 800, damp: 12, power: 11 },
 };
-const SPEED = 6, GRAVITY = 24, RADIUS = 0.5, FALL_Y = -7;
+const WEIGHT = { start: 100, dew: 40, max: 500, need: 350 };   // 처음 무게, 이슬 하나, 가장 무거울 때, 저울이 바라는 무게 (g)
+const SPEED = 6, GRAVITY = 24, FALL_Y = -7;
+const START_RADIUS = 0.42;                              // 100g일 때 몸의 반지름 (m)
 
 // 발판: 가운데 x, 윗면 높이 y, 가운데 z, 가로, 두께, 세로. 한 줄을 더하면 발판이 하나 늘어난다.
 const BLOCKS = [
@@ -23,10 +25,16 @@ const BLOCKS = [
   [18.6, 2.8, -19.5, 2.6, 1, 2.6],
   [19.5, 3.7, -23.8, 2.4, 1, 2.4],
   [17, 4.6, -27.6, 2.4, 1, 2.4],
-  [12.5, 4.6, -29.5, 3, 1, 2],
-  [6, 4.2, -30, 6.5, 1.5, 6.5],        // 도착
+  [12.5, 4.6, -29.5, 3, 1, 3, 'scale'], // 저울 발판: 충분히 무거우면 다리가 올라온다
+  [2, 4.2, -30, 6.5, 1.5, 6.5],        // 도착
+  [8.1, 4.4, -29.7, 3.4, 0.8, 2.6, 'bridge'],
 ];
-const GOAL = { x: 5, y: 4.2, z: -30 };
+const GOAL = { x: 1, y: 4.2, z: -30 };
+// 이슬: x, 바닥 높이, z
+const DEWS = [
+  [3, 0, 0], [-3.4, 1, -2.6], [0, 0.3, -8], [1.5, 1, -12.6], [6.4, 1.7, -14.2],
+  [10, 1.7, -15], [10.4, 2, -21.3], [15.6, 2, -18], [18.6, 2.8, -19.5], [19.5, 3.7, -23.8],
+];
 
 /* ===== 2. 화면 준비 ===== */
 const $ = id => document.getElementById(id);
@@ -81,17 +89,46 @@ function gridTexture() {
   return t;
 }
 const blockMat = new T.MeshStandardMaterial({ map: gridTexture(), roughness: 0.9, envMapIntensity: 0.35 });
-const boxes = BLOCKS.map(([x, y, z, w, h, d]) => {
+const COLORS = { scale: '#ffd166', bridge: '#7fd6c4' };
+const boxes = BLOCKS.map(([x, y, z, w, h, d, kind]) => {
   const geo = new T.BoxGeometry(w, h, d), uv = geo.attributes.uv, n = geo.attributes.normal;
   for (let i = 0; i < uv.count; i++) {      // 1칸 = 1m
     const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i));
     uv.setXY(i, uv.getX(i) * (nx > 0.5 ? d : w), uv.getY(i) * (ny > 0.5 ? d : h));
   }
-  const m = new T.Mesh(geo, blockMat);
+  const m = new T.Mesh(geo, kind ? blockMat.clone() : blockMat);
+  if (kind) m.material.color.set(COLORS[kind]);
   m.position.set(x, y - h / 2, z);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
-  return { x0: x - w / 2, x1: x + w / 2, y0: y - h, y1: y, z0: z - d / 2, z1: z + d / 2, x, z };
+  return { x0: x - w / 2, x1: x + w / 2, y0: y - h, y1: y, z0: z - d / 2, z1: z + d / 2, x, z, h, top: y, mesh: m, kind };
+});
+const scale = boxes.find(b => b.kind === 'scale'), bridge = boxes.find(b => b.kind === 'bridge');
+function setTop(b, y) { b.y1 = y; b.y0 = y - b.h; b.mesh.position.y = y - b.h / 2; }
+
+// 저울 위에 떠 있는 글자판
+const sign = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(document.createElement('canvas')), depthWrite: false }));
+sign.material.map.image.width = 512; sign.material.map.image.height = 160;
+sign.material.map.encoding = T.sRGBEncoding;
+sign.scale.set(3.2, 1, 1); scene.add(sign);
+let signText = '';
+function writeSign(text) {
+  if (text === signText) return;
+  signText = text;
+  const g = sign.material.map.image.getContext('2d');
+  g.clearRect(0, 0, 512, 160);
+  g.fillStyle = '#fffaf2'; g.beginPath(); g.roundRect ? g.roundRect(4, 4, 504, 152, 40) : g.rect(4, 4, 504, 152); g.fill();
+  g.fillStyle = '#123c3a'; g.font = '800 66px Paperlogy, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 84, 470);
+  sign.material.map.needsUpdate = true;
+}
+
+const dewMat = new T.MeshPhysicalMaterial({ color: '#0f6be8', roughness: 0.12, clearcoat: 0.6, transparent: true, opacity: 0.92, envMapIntensity: 0.3 });
+const dewGeo = new T.SphereGeometry(0.2, 20, 16);
+const dews = DEWS.map(([x, y, z]) => {
+  const m = new T.Mesh(dewGeo, dewMat);
+  m.castShadow = true; scene.add(m);
+  return { x, y: y + 0.45, z, m, eaten: 0 };       // eaten: 0 그대로, 그다음 0에서 1까지 몸속으로 빨려 든다
 });
 
 const flower = new T.Group();
@@ -180,25 +217,32 @@ let nextDrop = 0;
 function splash(n, power) {
   for (let i = 0; i < n; i++) {
     const d = drops[nextDrop++ % drops.length], a = Math.random() * Math.PI * 2, s = 1 + Math.random() * power * 0.22;
-    d.m.position.set(pos.x + Math.cos(a) * 0.5, pos.y - RADIUS + 0.08, pos.z + Math.sin(a) * 0.5);
+    d.m.position.set(pos.x + Math.cos(a) * radius, pos.y - radius + 0.08, pos.z + Math.sin(a) * radius);
     d.v.set(Math.cos(a) * s, 1.5 + Math.random() * power * 0.2, Math.sin(a) * s);
     d.life = 0.7; d.m.visible = true;
   }
 }
 
 /* ===== 5. 움직임과 부딪힘 ===== */
-const START = new T.Vector3(0, RADIUS, 2.5);
-const pos = START.clone(), vel = new T.Vector3(), prevPos = pos.clone(), safe = START.clone();
+const START = new T.Vector3(0, START_RADIUS, 2.5);
+const pos = START.clone(), vel = new T.Vector3(), prevPos = pos.clone(), safe = new T.Vector3(0, 0, 2.5);
 let grounded = false, coyote = 0, wantJump = 0, facing = 0.35, falls = 0, time = 0, playing = false, finished = false;
-const touch = matchMedia('(pointer: coarse)').matches;
+let mass = WEIGHT.start, radius = START_RADIUS, standing = null, opened = false, shake = 0;
+const touch = matchMedia('(pointer: coarse)').matches, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const input = { x: 0, y: 0, jump: false };   // x 오른쪽, y 앞쪽 (-1 ~ 1)
 let camYaw = 0, camPitch = 0.36, camDist = 7, lift = 0;
+
+// 부피가 무게를 따라가므로 반지름은 세제곱근만큼 커진다. 무게가 8배면 반지름은 2배.
+const radiusOf = g => START_RADIUS * Math.cbrt(g / WEIGHT.start);
+const heavy = () => clamp((mass - WEIGHT.start) / (WEIGHT.max - WEIGHT.start), 0, 1);   // 0 가벼움, 1 가장 무거움
+function setMass(g) { mass = clamp(g, WEIGHT.start, WEIGHT.max); showWeight(); }
 
 // 용수철: 늘어난 만큼 당기고(단단함), 빠른 만큼 붙잡는다(멈추는 힘)
 class Spring {
   constructor() { this.x = 0; this.v = 0; }
   step(target, dt) {
-    this.v += ((target - this.x) * JELLY.stiff - this.v * JELLY.damp) * dt;
+    const m = mass / WEIGHT.start;                  // 무거울수록 느리고 크게 출렁인다
+    this.v += ((target - this.x) * JELLY.stiff * m ** -0.6 - this.v * JELLY.damp * m ** -0.35) * dt;
     this.x += this.v * dt;
   }
 }
@@ -206,21 +250,22 @@ const squash = new Spring(), leanX = new Spring(), leanZ = new Spring();
 
 function collide() {
   let landing = 0, touching = false;
+  standing = null;
   for (const b of boxes) {
     // 상자에서 공의 중심에 가장 가까운 점을 찾아, 겹친 만큼 밀어낸다
     const cx = clamp(pos.x, b.x0, b.x1), cy = clamp(pos.y, b.y0, b.y1), cz = clamp(pos.z, b.z0, b.z1);
     let nx = pos.x - cx, ny = pos.y - cy, nz = pos.z - cz;
     const dist = Math.hypot(nx, ny, nz);
-    if (dist >= RADIUS || dist < 1e-6) continue;
+    if (dist >= radius || dist < 1e-6) continue;
     nx /= dist; ny /= dist; nz /= dist;
-    const push = RADIUS - dist;
+    const push = radius - dist;
     pos.x += nx * push; pos.y += ny * push; pos.z += nz * push;
     const into = vel.x * nx + vel.y * ny + vel.z * nz;
     if (into < 0) { vel.x -= nx * into; vel.y -= ny * into; vel.z -= nz * into; }
     if (ny > 0.6) {
-      touching = true; landing = Math.max(landing, -into);
+      touching = true; standing = b; landing = Math.max(landing, -into);
       // 발판 안쪽에 있을 때만 되돌아올 자리로 기억한다
-      if (pos.x > b.x0 + 0.5 && pos.x < b.x1 - 0.5 && pos.z > b.z0 + 0.5 && pos.z < b.z1 - 0.5) safe.set(pos.x, b.y1 + RADIUS, pos.z);
+      if (pos.x > b.x0 + 0.5 && pos.x < b.x1 - 0.5 && pos.z > b.z0 + 0.5 && pos.z < b.z1 - 0.5) safe.set(pos.x, b.y1, pos.z);
     } else if (into < -2) squash.v += -into * 0.35;   // 벽에 부딪히면 위로 길쭉해진다
   }
   return { touching, landing };
@@ -229,12 +274,14 @@ function collide() {
 function step(dt) {
   prevPos.copy(pos);
   if (playing && !finished) time += dt;
+  const h = heavy(), grow = (radiusOf(mass) - radius) * (1 - Math.exp(-8 * dt));
+  radius += grow; pos.y += grow;                   // 발은 바닥에 둔 채 위로 커진다
   const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
   let ix = playing && !finished ? input.x : 0, iy = playing && !finished ? input.y : 0;
   const len = Math.hypot(ix, iy);
   if (len > 1) { ix /= len; iy /= len; }
-  const tx = (ix * cos - iy * sin) * SPEED, tz = (-ix * sin - iy * cos) * SPEED;
-  const grip = 1 - Math.exp(-(grounded ? 12 : 5) * dt);
+  const tx = (ix * cos - iy * sin) * SPEED * (1 - 0.15 * h), tz = (-ix * sin - iy * cos) * SPEED * (1 - 0.15 * h);
+  const grip = 1 - Math.exp(-(grounded ? 12 : 5) * (1 - 0.45 * h) * dt);
   const ax = (tx - vel.x) * grip, az = (tz - vel.z) * grip;
   vel.x += ax; vel.z += az;
   if (len > 0.1) {
@@ -246,8 +293,8 @@ function step(dt) {
   coyote = grounded ? 0.1 : coyote - dt;            // 발판 끝을 막 지났을 때도 잠깐은 뛸 수 있다
   wantJump -= dt;
   if (wantJump > 0 && coyote > 0 && playing && !finished) {
-    vel.y = JELLY.power; wantJump = 0; coyote = 0; grounded = false;
-    squash.v += 7; boing(300, 520);
+    vel.y = JELLY.power * (1 - 0.1 * h); wantJump = 0; coyote = 0; grounded = false;
+    squash.v += 7; boing(300 - 130 * h, 520 - 220 * h);
   }
   if (!input.jump && vel.y > 3) vel.y -= 26 * dt;   // 짧게 누르면 낮게 뛴다
   vel.y = Math.max(vel.y - GRAVITY * dt, -22);
@@ -256,16 +303,27 @@ function step(dt) {
   const wasGrounded = grounded, hit = collide();
   grounded = hit.touching && vel.y < 1;
   if (grounded && !wasGrounded && hit.landing > 2) {
-    squash.v -= hit.landing * 0.95;                 // 세게 떨어질수록 더 납작해진다
-    if (hit.landing > 5) { splash(Math.min(10, hit.landing | 0), hit.landing); boing(210, 120); }
+    squash.v -= hit.landing * (0.95 + 0.15 * h);                 // 세게 떨어질수록 더 납작해진다
+    if (hit.landing > 5) { splash(Math.min(10, hit.landing | 0) + Math.round(8 * h), hit.landing); boing(210 - 100 * h, 120 - 60 * h); shake = calm ? 0 : h * hit.landing * 0.012; }
   }
-  squash.step(grounded ? 0 : clamp(Math.abs(vel.y) * 0.022, 0, 0.22), dt);
+  squash.step(grounded ? -0.1 * h : clamp(Math.abs(vel.y) * 0.022, 0, 0.22), dt);
   squash.x = clamp(squash.x, -0.55, 0.6);
   leanX.step(clamp(-ax / dt * 0.007, -0.35, 0.35), dt);
   leanZ.step(clamp(-az / dt * 0.007, -0.35, 0.35), dt);
 
+  for (const d of dews) {
+    if (!d.eaten && playing && !finished && Math.hypot(pos.x - d.x, pos.y - d.y, pos.z - d.z) < radius + 0.3) {
+      d.eaten = 0.001; setMass(mass + WEIGHT.dew); squash.v += 3; boing(620, 980);
+    }
+  }
+  // 저울은 무게만큼 내려가고, 바라는 무게가 되면 다리가 올라와 그대로 남는다
+  const load = standing === scale ? Math.min(1, mass / WEIGHT.need) : 0;
+  setTop(scale, scale.y1 + (scale.top - 0.6 * load - scale.y1) * (1 - Math.exp(-6 * dt)));
+  if (load === 1 && !opened) { opened = true; setTop(bridge, -3); boing(260, 780); }
+  if (opened && bridge.y1 < bridge.top) setTop(bridge, Math.min(bridge.top, bridge.y1 + 7 * dt));
+
   if (pos.y < FALL_Y) {
-    falls++; pos.copy(safe); pos.y += 1.5; vel.set(0, 0, 0); prevPos.copy(pos); wantJump = 0;
+    falls++; pos.copy(safe); pos.y += radius + 1.5; vel.set(0, 0, 0); prevPos.copy(pos); wantJump = 0;
   }
   if (playing && !finished && Math.hypot(pos.x - GOAL.x, pos.z - GOAL.z) < 1.3 && pos.y > GOAL.y) finish();
 }
@@ -302,6 +360,8 @@ function moveCamera(dt, p) {
   eye.copy(look).addScaledVector(dir, camDist);
   camera.position.copy(eye);
   camera.lookAt(look);
+  shake *= Math.exp(-9 * dt);
+  camera.position.y += Math.sin(clock * 55) * shake;
 }
 
 /* ===== 7. 그리기 ===== */
@@ -311,7 +371,8 @@ function draw(dt, alpha) {
   clock += dt;
   shown.lerpVectors(prevPos, pos, alpha);
   const sy = 1 + squash.x + Math.sin(clock * 2.6) * 0.018, sw = 1 / Math.sqrt(sy);   // 납작해진 만큼 옆으로 퍼진다
-  mSlime.set(sw, leanX.x, 0, shown.x, 0, sy, 0, shown.y - RADIUS, 0, leanZ.x, sw, shown.z, 0, 0, 0, 1);
+  const k = radius / 0.5;                          // 모양은 반지름 0.5m에 맞춰 만들었다
+  mSlime.set(sw * k, leanX.x * k, 0, shown.x, 0, sy * k, 0, shown.y - radius, 0, leanZ.x * k, sw * k, shown.z, 0, 0, 0, 1);
   slime.matrix.multiplyMatrices(mSlime, mTurn.makeRotationY(facing));
   slime.matrixWorldNeedsUpdate = true;
   jellyTime.value = clock;
@@ -326,7 +387,20 @@ function draw(dt, alpha) {
   for (const b of boxes) if (shown.x > b.x0 && shown.x < b.x1 && shown.z > b.z0 && shown.z < b.z1 && b.y1 <= shown.y && b.y1 > floor) floor = b.y1;
   spot.visible = floor > -99;
   spot.position.set(shown.x, floor + 0.015, shown.z);
-  spot.scale.setScalar(clamp(1.1 - (shown.y - floor) * 0.12, 0.5, 1.1));
+  spot.scale.setScalar(clamp(1.1 - (shown.y - floor) * 0.12, 0.5, 1.1) * k);
+
+  dews.forEach((d, i) => {
+    d.m.visible = d.eaten < 1;
+    if (!d.eaten) d.m.position.set(d.x, d.y + Math.sin(clock * 2 + i) * 0.07, d.z);
+    else if (d.eaten < 1) {
+      d.eaten = Math.min(1, d.eaten + dt * 2.5);
+      d.m.position.lerp(shown, d.eaten);
+    }
+    d.m.scale.setScalar(1 - d.eaten * 0.9);
+  });
+  bridge.mesh.visible = opened;
+  sign.position.set(scale.x, scale.top + 3.1, scale.z);
+  writeSign(opened ? '다리가 열렸어요!' : standing === scale ? `${mass}g / ${WEIGHT.need}g` : `저울: ${WEIGHT.need}g 필요`);
 
   for (const d of drops) if (d.life > 0) {
     d.life -= dt; d.v.y -= 14 * dt; d.m.position.addScaledVector(d.v, dt);
@@ -362,7 +436,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   // 첫 화면에서는 글자와 겹치지 않게 슬라임을 한쪽으로 옮겨 보여 준다
   // 세로 화면에서 조절 창을 열면 슬라임이 가려지지 않게 아래로 내린다
-  if (playing && innerWidth < innerHeight && !$('lab').hidden) camera.setViewOffset(innerWidth, innerHeight, 0, -innerHeight * 0.13, innerWidth, innerHeight);
+  if (playing && innerWidth < innerHeight && !$('lab').hidden) camera.setViewOffset(innerWidth, innerHeight, 0, -innerHeight * 0.17, innerWidth, innerHeight);
   else if (playing) camera.clearViewOffset();
   else if (innerWidth > innerHeight) camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.2, 0, innerWidth, innerHeight);
   else camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.14, innerWidth, innerHeight);
@@ -435,21 +509,24 @@ addEventListener('contextmenu', e => e.preventDefault());
 
 /* ===== 10. 버튼과 젤리 조절 ===== */
 function restart() {
-  pos.copy(START); prevPos.copy(START); safe.copy(START); vel.set(0, 0, 0);
+  pos.copy(START); prevPos.copy(START); safe.set(START.x, 0, START.z); vel.set(0, 0, 0);
+  setMass(WEIGHT.start); radius = START_RADIUS; opened = false; shake = 0;
+  for (const d of dews) d.eaten = 0;
+  setTop(scale, scale.top); setTop(bridge, -40);
   facing = Math.PI; camYaw = 0; camPitch = 0.36; time = 0; falls = 0; finished = false; wantJump = 0;
   keys.clear(); readKeys();
   $('done').hidden = true; $('hint').hidden = touch; canvas.focus();
 }
 function finish() {
   finished = true;
-  $('result').textContent = `걸린 시간 ${time.toFixed(1)}초, 떨어진 횟수 ${falls}번`;
+  $('result').textContent = `걸린 시간 ${time.toFixed(1)}초, 떨어진 횟수 ${falls}번, 마지막 무게 ${mass}g`;
   $('done').hidden = false; $('hint').hidden = true; $('retry').focus({ preventScroll: true });
   boing(400, 900); splash(12, 9);
 }
 $('startBtn').onclick = () => {
   try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { audio = null; }
   playing = true; $('start').hidden = true; resize();
-  $('hint').hidden = touch; stick.hidden = $('jump').hidden = !touch;
+  $('hud').hidden = false; $('hint').hidden = touch; stick.hidden = $('jump').hidden = !touch;
   canvas.focus();
 };
 $('again').onclick = $('retry').onclick = restart;
@@ -460,8 +537,16 @@ $('soundBtn').onclick = e => {
 };
 $('labBtn').onclick = e => {
   $('lab').hidden = !$('lab').hidden;
-  e.currentTarget.setAttribute('aria-expanded', !$('lab').hidden); resize(); canvas.focus();
+  e.currentTarget.setAttribute('aria-expanded', !$('lab').hidden);
+  document.body.classList.toggle('lab-open', !$('lab').hidden); resize(); canvas.focus();
 };
+function showWeight() {
+  $('grams').textContent = $('massOut').textContent = `${mass}g`;
+  $('mass').value = mass;
+  $('eaten').textContent = `이슬 ${dews.filter(d => d.eaten).length} / ${dews.length}`;
+}
+$('mass').addEventListener('input', () => setMass(+$('mass').value));
+$('mass').addEventListener('pointerup', () => canvas.focus());
 const sliders = ['stiff', 'damp', 'power'];
 function showJelly() { for (const k of sliders) { $(k).value = JELLY[k]; $(k + 'Out').textContent = JELLY[k]; } }
 function markPreset(name) { for (const b of $('presets').children) b.setAttribute('aria-pressed', b.dataset.p === name); }
@@ -473,13 +558,14 @@ for (const b of $('presets').children) b.onclick = () => {
   Object.assign(JELLY, PRESETS[b.dataset.p]); markPreset(b.dataset.p); showJelly();
   squash.v -= 6; canvas.focus();                               // 한 번 눌러서 차이를 바로 보여 준다
 };
-showJelly();
+showJelly(); showWeight();
+setTop(bridge, -40);                 // 다리는 저울이 눌릴 때까지 숨겨 둔다
 resize();
 look.set(pos.x, pos.y + 0.7, pos.z);
 requestAnimationFrame(t => { last = t; frame(t); });
 
 // 자동 시험에서 쓰는 통로. 게임에는 영향을 주지 않는다.
-window.slimeGame = { pos, vel, input, squash, camera, boxes, GOAL, advance, step,
-  jump() { wantJump = 0.12; }, get state() { return { grounded, falls, finished, time, camDist, camYaw }; },
+window.slimeGame = { pos, vel, input, squash, camera, boxes, dews, GOAL, setMass, advance, step,
+  jump() { wantJump = 0.12; }, get state() { return { grounded, falls, finished, time, camDist, camYaw, mass, radius, opened }; },
   set yaw(v) { camYaw = v; } };
 }
