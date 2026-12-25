@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>AI 용어 퀴즈 서핑</title>
-<meta name="claude:search" content="파도를 타며 AI 용어를 배우는 60초 브라우저 3D 서핑 퀴즈 게임. 위에 나온 뜻에 맞는 용어 카드를 잡고 바위를 피한다. 스크롤하면 바닷가 마을 거리를 걷는 소개 화면과, 용어 카드가 행성처럼 도는 도감이 있다. 노을빛 바다와 로봇 서퍼가 나오는 레인 러너 방식의 학습 게임.">
+<meta name="claude:search" content="파도를 타며 AI 용어를 배우는 60초 브라우저 3D 서핑 퀴즈 게임. 위에 나온 뜻에 맞는 용어 카드를 잡고 바위를 피한다. 스크롤하면 바닷가 마을 거리를 걷는 소개 화면과, 용어 카드가 행성처럼 도는 도감이 있다. 노을빛 바다와 서핑하는 고양이가 나오는 레인 러너 방식의 학습 게임.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <style>
+/* 글꼴: 페이퍼로지 (fonts 폴더, SIL 오픈 폰트 라이선스) */
+@font-face{font-family:Paperlogy;font-weight:400;font-display:swap;src:url(fonts/Paperlogy-4Regular.woff2) format("woff2")}
+@font-face{font-family:Paperlogy;font-weight:700;font-display:swap;src:url(fonts/Paperlogy-7Bold.woff2) format("woff2")}
+@font-face{font-family:PaperlogyTitle;font-display:swap;src:url(fonts/Paperlogy-8ExtraBold.woff2) format("woff2")}
 :root{color-scheme:light;--ink:#0a3a40;--sea:#0b7a80;--coral:#f2553d;--sand:#fff1d6;--foam:#fffdf7;
-  --title:"Bagel Fat One","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+  --title:PaperlogyTitle,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:#ffc98f;color:var(--ink);font:17px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-x:clip}
+body{margin:0;background:#ffc98f;color:var(--ink);font:17px/1.55 Paperlogy,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-x:clip}
 h1,h2,p{margin:0}
 h1,h2{font-family:var(--title);font-weight:400;line-height:1.1;text-wrap:balance}
 [hidden]{display:none!important}
@@ -24,6 +27,8 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #0a3a4040}
 button:focus-visible{outline:4px solid #0a3a40;outline-offset:3px}
 button.go{background:#c93a24;color:#fff;box-shadow:0 4px 0 #8a2413}
 .row{display:flex;flex-wrap:wrap;gap:12px}
+
+.talk button:not(.go),.sheet button:not(.go){background:#bfe6e0}
 
 /* 1. 소개 화면: 스크롤하면 거리를 걸어갑니다 */
 #town{position:relative}
@@ -69,6 +74,9 @@ button.go{background:#c93a24;color:#fff;box-shadow:0 4px 0 #8a2413}
 #orbit button{pointer-events:auto}
 #swap{margin-top:8px;min-height:44px;padding:8px 16px;font-size:15px}
 #info{pointer-events:auto;width:min(620px,100%);background:var(--foam);color:var(--ink);border-radius:20px;padding:18px 20px}
+#info.pop{animation:pop .3s}
+@keyframes pop{from{transform:translateY(24px) scale(.96)}}
+@media(prefers-reduced-motion:reduce){#info.pop{animation:none}}
 #info h3{margin:0 0 4px;font:400 28px/1.2 var(--title);color:#c93a24}
 #info p{min-height:3.1em}
 #info .row{margin-top:12px;gap:8px}
@@ -84,15 +92,15 @@ button.go{background:#c93a24;color:#fff;box-shadow:0 4px 0 #8a2413}
 <main id="town">
   <section>
     <h1>AI 용어 퀴즈 서핑</h1>
-    <div class="talk"><b>서핑 로봇 파도</b>
-      <p>어서 와! 아래로 스크롤하면 나랑 바다까지 걸어갈 수 있어. 바로 타고 싶으면 코스를 골라 줘.</p>
-      <div class="row"><button class="go" data-act="play" data-course="초등">초등 코스</button><button class="go" data-act="play" data-course="중등">중등 코스</button><button data-act="orbit">용어 도감 보기</button></div>
+    <div class="talk"><b>서핑 고양이 파도</b>
+      <p>어서 와, 나는 서핑하는 고양이 파도야! 아래로 스크롤하면 마을 거리를 지나 바다까지 걸어가. 바로 타고 싶으면 코스를 골라 줘.</p>
+      <div class="row"><button class="go" data-act="play" data-course="초등">초등 코스</button><button class="go" data-act="play" data-course="중등">중등 코스</button><button data-act="walk">마을 걷기</button><button data-act="orbit">용어 도감 보기</button></div>
     </div>
   </section>
-  <section><div class="talk"><b>프롬프트 상점 주인</b><p>바다에 나가면 위쪽에 <strong>뜻</strong>이 하나 나와요. 다가오는 카드 세 장 중에서 뜻에 맞는 <strong>AI 용어</strong>를 잡으세요.</p></div></section>
-  <section><div class="talk"><b>토큰 환전소 직원</b><p>맞히면 100점이에요. 연속으로 맞히면 20점씩 보너스가 더 붙어요.</p></div></section>
-  <section><div class="talk"><b>데이터 도서관 사서</b><p>바위에 부딪히면 50점을 잃어요. 키보드는 <strong>← →</strong>, 휴대폰은 가고 싶은 쪽을 <strong>톡</strong> 누르면 돼요.</p></div></section>
-  <section><div class="talk"><b>서핑 로봇 파도</b><p>바다에 도착했어! 초등 코스는 쉬운 용어와 느린 파도, 중등 코스는 어려운 용어와 빠른 파도야. 시간은 60초!</p>
+  <section><div class="talk"><b>프롬프트 상점 주인</b><p>바다에 나가면 위쪽에 <strong>뜻</strong>이 하나 나와요. 다가오는 카드 세 장 중에서 뜻에 맞는 <strong>AI 용어</strong>를 잡으세요.</p><div class="row"><button data-act="walk">계속 걷기</button></div></div></section>
+  <section><div class="talk"><b>토큰 환전소 직원</b><p>맞히면 100점이에요. 연속으로 맞히면 20점씩 보너스가 더 붙어요.</p><div class="row"><button data-act="walk">계속 걷기</button></div></div></section>
+  <section><div class="talk"><b>데이터 도서관 사서</b><p>바위에 부딪히면 50점을 잃어요. 키보드는 <strong>← →</strong>, 휴대폰은 가고 싶은 쪽을 <strong>톡</strong> 누르면 돼요.</p><div class="row"><button data-act="walk">계속 걷기</button></div></div></section>
+  <section><div class="talk"><b>서핑 고양이 파도</b><p>바다에 도착했어! 초등 코스는 쉬운 용어와 느린 파도, 중등 코스는 어려운 용어와 빠른 파도야. 시간은 60초!</p>
     <div class="row"><button class="go" data-act="play" data-course="초등">초등 코스</button><button class="go" data-act="play" data-course="중등">중등 코스</button><button data-act="orbit">용어 도감 보기</button></div></div></section>
 </main>
 
